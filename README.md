@@ -132,36 +132,34 @@ All responses use a consistent JSON envelope:
 
 Full engineering notes are tracked in [CODE0_LOG.md](CODE0_LOG.md).
 
-> **Note before submission:** Confirm each entry below reflects the exact Code0 workflow (e.g., Planned Mode, Code Graph, Feature Mapping, Git Tree, or chat-assisted debugging) and manual verification you performed in your session.
+### 1. Express Architecture Boundaries & `app.js` Isolation
+- **Task:** Verify strict layered separation (`Routes -> Validation -> Controllers -> Services -> Models`) and keep `app.js` isolated from DB startup, `app.listen()`, and poller timers for Supertest.
+- **How Code0 Helped:** Code0 Code Graph — traced Express route/controller/service boundaries to verify `app.js` isolation for Supertest.
+- **What I Independently Verified / Changed:** Confirmed `server.js` owns `connectDB()`, `app.listen()`, `startPoller()`, and graceful shutdown while `app.js` only configures middleware/routes and exports the Express app; mapped disallowed CORS origins to `403 CORS_FORBIDDEN` instead of `500`.
+- **Final Outcome:** Fast, isolated Supertest integration tests importing `app.js` directly with zero lingering handles or open timers.
 
-### 1. Zod SSRF Validation & Centralized Error Handler
-- **Task:** Harden `POST`/`PATCH /api/services` against SSRF targets and enforce a single error envelope across the API.
-- **How Code0 Helped:** _[Code0 workflow used, e.g., Planned Mode / chat-assisted generation]_ Drafted initial Zod URL refinement rules and centralized Express error mapping for `AppError`, `ZodError`, `CastError`, and Mongoose validation failures.
-- **What I Independently Verified / Changed:** Expanded checks beyond literal `localhost`/`127.0.0.1`/`169.254.169.254` to cover RFC1918 ranges, CGNAT (`100.64.0.0/10`), URL credentials, IPv4-mapped IPv6 (`::ffff:127.0.0.1`), NAT64 prefixes, DNS resolution, and manual redirect hops; mapped disallowed CORS origins to `403 CORS_FORBIDDEN` instead of `500`.
-- **Final Outcome:** Uniform error responses across routes and 18 parameterized SSRF URL tests plus redirect-SSRF test passing in `server/tests/services.test.js`.
-
-### 2. MongoDB 24-Hour Uptime Aggregation Pipeline
-- **Task:** Compute per-service 24h uptime % and dashboard-wide KPIs without N+1 queries or unbounded embedded arrays.
-- **How Code0 Helped:** _[Code0 workflow used, e.g., Feature Mapping / chat-assisted design]_ Outlined the `$match` → `$group` aggregation over `HealthCheck` keyed by `serviceId` and parallel summary aggregations.
-- **What I Independently Verified / Changed:** Added regex escaping on search terms (`escapeRegex`), computed `p95`/`min`/`max`/`avg` latency metadata on time-range queries, and reversed descending `limit` results so Recharts renders chronologically left-to-right.
-- **Final Outcome:** Single-roundtrip 24h metrics enrichment on `/api/services` and `/api/dashboard/summary`, verified in integration tests.
+### 2. Zod SSRF Validation & Redirect-Hop Guard
+- **Task:** Harden `POST`/`PATCH /api/services` and outbound health probes against SSRF targets and enforce a single error envelope across the API.
+- **How Code0 Helped:** Code0 Feature Mapping — walked the SSRF URL validation and redirect-hop path across `serviceValidator.js` and `monitorService.js`.
+- **What I Independently Verified / Changed:** Verified checks beyond literal `localhost`/`127.0.0.1`/`169.254.169.254` to cover RFC1918 ranges, CGNAT (`100.64.0.0/10`), URL credentials, IPv4-mapped IPv6 (`::ffff:127.0.0.1`), NAT64 prefixes, DNS resolution, and manual hop-by-hop redirect validation.
+- **Final Outcome:** Uniform error responses across routes and 18 parameterized SSRF URL tests plus redirect-SSRF coverage passing in `server/tests/services.test.js`.
 
 ### 3. Flap-Protected Incident State Machine & Background Poller
 - **Task:** Prevent false-positive outages on transient single failures while automating incident creation and resolution with accurate `durationSec`.
-- **How Code0 Helped:** _[Code0 workflow used, e.g., Code Graph / Planned Mode]_ Structured the `monitorService.runCheck()` transition branches alongside a bounded-concurrency 15-second poller job.
+- **How Code0 Helped:** Code0 Chat / Planned Mode (with GitHub Copilot) — reviewed flap-protection state transitions and duplicate-incident guards in `monitorService.js`.
 - **What I Independently Verified / Changed:** Switched snapshot updates to `Service.findByIdAndUpdate` to avoid overwriting concurrent config edits, reserved `nextCheckAt` ahead of probe execution to avoid duplicate runs on slow targets, preserved `301`/`302` responses when `expectedStatus` intentionally matches a redirect, and ensured response bodies are always cancelled to prevent socket leaks.
 - **Final Outcome:** Deterministic `pending/up → degraded → down → up` transitions with zero duplicate active incidents and automatic resolution from both `open` and `acknowledged` states.
 
-### 4. Frontend Decomposition & Memory-Safe Polling
+### 4. React Polling Lifecycle & `AbortController` Cleanup
 - **Task:** Keep React pages free of raw `fetch` boilerplate and prevent leaked timers, overlapping requests, or stale route fetches.
-- **How Code0 Helped:** _[Code0 workflow used, e.g., Feature Mapping / Git Tree]_ Decomposed the UI into `api/` clients, domain hooks (`usePolling`, `useServices`, `useIncidents`), 3 route pages, and 19 modular components.
-- **What I Independently Verified / Changed:** Added `loading` gating in `IncidentsPage` before falling back to single-incident fetch to avoid duplicate error toasts on deep links; added `manualChunks` in `client/vite.config.js` to eliminate the Vite bundle-size warning.
+- **How Code0 Helped:** Code0 Feature Mapping — inspected React polling lifecycle and `AbortController` cleanup across `usePolling.js` and `DashboardPage.jsx`.
+- **What I Independently Verified / Changed:** Confirmed `usePolling` aborts in-flight requests on unmount, guards against overlapping ticks, and pauses when hidden; added `loading` gating in `IncidentsPage` before falling back to single-incident fetch to avoid duplicate error toasts on deep links; added `manualChunks` in `client/vite.config.js` to eliminate the Vite bundle-size warning.
 - **Final Outcome:** Clean separation of concerns across `client/src/` and a warning-free production Vite build.
 
-### 5. Supertest Integration & Edge-Case Suite
+### 5. Vitest & Supertest Edge-Case Coverage
 - **Task:** Test CRUD contracts, cascade deletion, SSRF rejection, error envelopes, and incident lifecycles offline without polluting a live database.
-- **How Code0 Helped:** _[Code0 workflow used, e.g., chat-assisted debugging]_ Scaffolded Vitest + Supertest suites backed by `mongodb-memory-server` with injected/mocked `fetch` calls.
-- **What I Independently Verified / Changed:** Added edge-case assertions for regex metacharacters in `?search=`, malformed JSON bodies, empty `PATCH` payloads, timeout `AbortError` handling, `409 INVALID_TRANSITION` when attempting to reopen resolved incidents, and redirect-based SSRF blocking.
+- **How Code0 Helped:** Code0 Code Graph & Diff Review — audited Vitest/Supertest edge-case coverage across `services.test.js` and `incidents.test.js`.
+- **What I Independently Verified / Changed:** Verified edge-case assertions for regex metacharacters in `?search=`, malformed JSON bodies, empty `PATCH` payloads, timeout `AbortError` handling, `409 INVALID_TRANSITION` when attempting to reopen resolved incidents, and redirect-based SSRF blocking.
 - **Final Outcome:** Fast, reproducible 35-test integration suite completing in ~4 seconds with zero external network dependencies.
 
 ---
