@@ -21,7 +21,11 @@ Full-stack **MERN** service uptime, response latency, and incident management mo
 
 ## Screenshots & Demo
 
-> **Demo walkthrough (60–90s):** _[Add unlisted YouTube / Loom / GitHub-hosted MP4 link showing: Add service → SSRF block → Manual Check → Latency chart → Incident acknowledge/resolve]_
+
+
+https://github.com/user-attachments/assets/965f2f1d-bd86-4804-acdc-e7f5822feae4
+
+
 
 ### 1. Dashboard Overview
 KPI summary strip, status/search/tag filters, monitored services table with 24h uptime bars, and active incidents panel.
